@@ -589,8 +589,9 @@ mod tests {
 
     #[test]
     fn programs_a_session_left_running_are_found() {
-        // Something that waits like a shell, but that no other test starts at the same time.
-        let (program, name) = if cfg!(windows) { ("sort", "sort") } else { ("/bin/sh", "sh") };
+        // Something that waits like a shell, but that no other test starts at the same time. Not "sh": on a Mac
+        // that turns into "bash".
+        let (program, name) = if cfg!(windows) { ("sort", "sort") } else { ("/bin/zsh", "zsh") };
         let me = std::process::id();
         let mut shell = std::process::Command::new(program);
         let mut shell = shell.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
