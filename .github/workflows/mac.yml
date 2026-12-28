@@ -4,14 +4,19 @@ name: Mac app
 
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which Mac. GitHub has Intel ones free more often, but they take much longer.
+        type: choice
+        options: [macos-latest, macos-15-intel]
 
 permissions:
   contents: read
 
 jobs:
   app:
-    runs-on: macos-latest # macos-15-intel is free more often, but needs about seven times as long
-    timeout-minutes: 30
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Addresses the tests pretend to be networks
@@ -33,7 +38,7 @@ jobs:
           sudo screencapture -x target/mac/screen.png || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Sidelap for Mac
+          name: Sidelap for Mac (${{ inputs.mac }})
           path: |
             target/mac/Sidelap.zip
             target/mac/screen.png

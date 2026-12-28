@@ -1818,8 +1818,15 @@ mod tests {
         std::fs::remove_dir_all(&deck.home).unwrap();
     }
 
+    /// Connects as the device at `from`. Left alone, macOS and Windows pick different ones.
+    async fn come(from: Ipv4Addr, to: Ipv4Addr, deck: &Deck) -> std::io::Result<TcpStream> {
+        let socket = tokio::net::TcpSocket::new_v4()?;
+        socket.bind((from, 0).into())?;
+        socket.connect((to, deck.port).into()).await
+    }
+
     async fn ask(address: Ipv4Addr, deck: &Deck, path: &str, more: &str) -> Option<(TcpStream, String)> {
-        let connecting = timeout(Duration::from_millis(400), TcpStream::connect((address, deck.port)));
+        let connecting = timeout(Duration::from_millis(400), come(Ipv4Addr::LOCALHOST, address, deck));
         let mut stream = connecting.await.ok()?.ok()?;
         let request = format!("GET {path} HTTP/1.1\r\nHost: deck\r\n{more}\r\n");
         stream.write_all(request.as_bytes()).await.ok()?;
@@ -1895,7 +1902,7 @@ mod tests {
         let old = deck.key();
         deck.now().videos = videos::find(std::slice::from_ref(&deck.home));
         let film = format!("/{old}/video/{}", deck.now().videos[0].id);
-        let mut watching = TcpStream::connect((HOME, deck.port)).await.unwrap();
+        let mut watching = come(Ipv4Addr::LOCALHOST, HOME, &deck).await.unwrap();
         watching.write_all(format!("GET {film} HTTP/1.1\r\nHost: deck\r\n\r\n").as_bytes()).await.unwrap();
         let mut connected = phone(&deck).await;
         deck.renew_link();
@@ -1935,19 +1942,14 @@ mod tests {
     async fn nobody_can_keep_others_out() {
         let deck = deck(18778);
         let site = Site::open(deck.clone(), HOME).await.unwrap();
-        let come = async |last: u8| {
-            let socket = tokio::net::TcpSocket::new_v4().unwrap();
-            socket.bind((Ipv4Addr::new(127, 0, 0, last), 0).into()).unwrap();
-            socket.connect((HOME, deck.port).into()).await.unwrap()
-        };
         // From one device, only so many at once.
         let mut many = Vec::new();
         for _ in 0..MOST_FROM_ONE + 1 {
-            many.push(come(50).await);
+            many.push(come(HOME, HOME, &deck).await.unwrap());
         }
         assert!(is_cut(&mut many.pop().unwrap()).await, "one too many");
         // Someone else still gets in, and is answered.
-        let mut other = come(51).await;
+        let mut other = come(CAFE, HOME, &deck).await.unwrap();
         other.write_all(b"GET / HTTP/1.1\r\nHost: deck\r\n\r\n").await.unwrap();
         let mut part = vec![0; 4096];
         assert!(timeout(Duration::from_secs(2), other.read(&mut part)).await.unwrap().unwrap() > 0);
@@ -1955,11 +1957,11 @@ mod tests {
         assert!(is_cut(&mut many[0]).await && is_cut(&mut many[MOST_FROM_ONE - 1]).await);
         assert!(is_cut(&mut other).await);
         drop(many);
-        let mut again = come(50).await;
+        let mut again = come(HOME, HOME, &deck).await.unwrap();
         again.write_all(b"GET / HTTP/1.1\r\nHost: deck\r\n\r\n").await.unwrap();
         assert!(timeout(Duration::from_secs(2), again.read(&mut part)).await.unwrap().unwrap() > 0);
         // Programs on the laptop may take their time, as coding agents do.
-        let mut own = TcpStream::connect((HOME, deck.port)).await.unwrap();
+        let mut own = come(Ipv4Addr::LOCALHOST, HOME, &deck).await.unwrap();
         assert!(!is_cut(&mut own).await);
         site.close().await;
         done(deck);
